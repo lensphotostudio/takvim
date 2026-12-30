@@ -328,7 +328,7 @@ body{background:#eef0fb!important}
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"/>
             </svg>
             <input id="salesSearchInput" type="text" oninput="renderSalesProducts()" onkeydown="if (event.key === 'Enter') addFirstMatch()"
-              placeholder="Ne arıyorsun? (örn: 13 kılıf, şarj, cam)"
+              placeholder="Ne arıyorsun? (örn: vesikalık, albüm, çerçeve)"
               class="w-full pl-12 pr-10 py-4 text-lg font-bold bg-white border-2 border-slate-300 focus:border-emerald-500 rounded-2xl shadow-sm outline-none transition" />
             <button onclick="clearSalesSearch()" title="Temizle"
               class="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center font-bold">
@@ -616,7 +616,7 @@ body{background:#eef0fb!important}
 
         <div>
           <label class="block text-sm font-extrabold text-slate-700 mb-1.5">1. Ürün Adı</label>
-          <input id="prodName" type="text" required placeholder="örn: iPhone 15 Şeffaf Kılıf"
+          <input id="prodName" type="text" required placeholder="örn: 13×18 Çerçeve"
             class="w-full px-4 py-3.5 text-lg font-bold bg-slate-50 border-2 border-slate-300 focus:border-blue-500 rounded-2xl outline-none" />
         </div>
 
@@ -2720,6 +2720,42 @@ body{background:#eef0fb!important}
     // ===== GITHUB YEDEK VE CİHAZLAR ARASI EŞİTLEME =====
     const veriMetni = () => JSON.stringify({ products, sales, categories, phones, extra });
     const ozet = (m) => { let h = 5381; for (let i = 0; i < m.length; i++) h = (h * 33 ^ m.charCodeAt(i)) >>> 0; return h + ':' + m.length; };
+    // Üç yönlü birleştirme: b = son eşitlenen hâl, l = bu cihaz, r = GitHub
+    function birlestir(b, l, r, ad) {
+      const es = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+      if (es(l, r)) return l;
+      if (b !== undefined && es(l, b)) return r;
+      if (b !== undefined && es(r, b)) return l;
+      if (Array.isArray(l) && Array.isArray(r)) {
+        const eski = Array.isArray(b) ? b : [];
+        if ([...l, ...r].every((x) => x && typeof x === 'object' && x.id !== undefined)) {
+          const harita = (d) => new Map(d.map((x) => [x.id, x])), B = harita(eski), L = harita(l), R = harita(r);
+          return [...new Set([...R.keys(), ...L.keys()])].map((id) => {
+            const o = B.get(id), x = L.get(id), y = R.get(id);
+            if (x && y) return birlestir(o, x, y);
+            const kalan = x || y;
+            return o && es(o, kalan) ? null : kalan; // silinmiş ve değişmemişse sil
+          }).filter(Boolean);
+        }
+        const say = (d) => d.reduce((m, x) => m.set(JSON.stringify(x), (m.get(JSON.stringify(x)) || 0) + 1), new Map());
+        const B = say(eski), L = say(l), R = say(r);
+        return [...new Set([...L.keys(), ...R.keys()])].flatMap((k) => {
+          const o = B.get(k) || 0, x = L.get(k) || 0, y = R.get(k) || 0;
+          return Array(Math.max(0, x === o ? y : y === o ? x : x + y - o)).fill(JSON.parse(k));
+        });
+      }
+      if (l && r && typeof l === 'object' && typeof r === 'object') {
+        const sonuc = {};
+        new Set([...Object.keys(l), ...Object.keys(r)]).forEach((k) => {
+          const o = b?.[k], v = !(k in l) ? (o !== undefined && es(o, r[k]) ? undefined : r[k]) : !(k in r) ? (o !== undefined && es(o, l[k]) ? undefined : l[k]) : birlestir(o, l[k], r[k], k);
+          if (v !== undefined) sonuc[k] = v;
+        });
+        return sonuc;
+      }
+      // Stok ve bakiye: iki cihazdaki değişimlerin ikisi de uygulanır
+      if ((ad === 'stock' || ad === 'total') && [b, l, r].every((x) => typeof x === 'number')) return l + r - b;
+      return l;
+    }
     let esitSira = Promise.resolve(), esitZaman = 0, esitDurum = 'Henüz eşitlenmedi.';
     async function ghIstek(yol, secenek = {}) {
       const r = await fetch('https://api.github.com/gists' + yol, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...secenek, headers: { Authorization: 'Bearer ' + ghOku('gh'), Accept: 'application/vnd.github+json' } });
@@ -2741,30 +2777,37 @@ body{background:#eef0fb!important}
       const gonder = async () => {
         const zaman = new Date().toISOString() + Math.random().toString(36).slice(2, 6), metin = veriMetni();
         await ghIstek(yedek ? '/' + yedek.id : '', { method: yedek ? 'PATCH' : 'POST', body: JSON.stringify({ description: 'Lens yedek', public: false, files: { 'lens-yedek.json': { content: JSON.stringify({ zaman, veri: JSON.parse(metin) }) } } }) });
-        ghYaz('zaman', zaman); ghYaz('ozet', ozet(metin));
+        ghYaz('zaman', zaman); tabanYaz(metin);
       };
-      const al = () => {
-        const v = uzak.veri;
-        if (!v || !Array.isArray(v.products) || !Array.isArray(v.sales)) throw new Error('bozuk yedek');
+      const uygula = (v) => {
         ghYaz('onceki', veriMetni());
-        products = v.products; sales = v.sales; categories = v.categories || categories; phones = v.phones || []; extra = { ...bosEk(), ...v.extra };
+        products = v.products; sales = [...v.sales].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))); categories = v.categories || categories; phones = v.phones || []; extra = { ...bosEk(), ...v.extra };
         cart = [];
-        ghYaz('zaman', uzak.zaman); ghYaz('ozet', ozet(veriMetni()));
-        saveData();
-        if (ekSekme === 'ana') renderExtra();
       };
+      const gecerli = () => { if (!uzak.veri || !Array.isArray(uzak.veri.products) || !Array.isArray(uzak.veri.sales)) throw new Error('bozuk yedek'); };
+      const ciz = () => { if (ekSekme === 'ana') renderExtra(); };
+      const al = () => { gecerli(); uygula(uzak.veri); ghYaz('zaman', uzak.zaman); tabanYaz(veriMetni()); saveData(); ciz(); };
       const mesgul = () => document.querySelector('#gunpanel #k_kind') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
       if (zorla === 'gonder' || !uzak) await gonder();
-      else if (ozet(JSON.stringify(uzak.veri)) === ozet(yerel)) { ghYaz('zaman', uzak.zaman); ghYaz('ozet', ozet(yerel)); }
+      else if (zorla === 'al') al();
+      else if (ozet(JSON.stringify(uzak.veri)) === ozet(yerel)) { ghYaz('zaman', uzak.zaman); tabanYaz(yerel); }
       else if (uzak.zaman === sonZaman) { if (degisti) await gonder(); }
       else if (mesgul()) return;
       else if ((sonZaman && !degisti) || (!sonZaman && !sales.length && !phones.length && !(extra.shoots || []).length)) al();
       else {
-        esitDurum = 'İki cihazda farklı kayıt var. Ayarlar’dan hangisinin kalacağını seçin.';
-        showToast(esitDurum, 'error');
-        return;
+        gecerli();
+        let taban;
+        try { taban = JSON.parse(ghOku('taban')); } catch (e) {}
+        uygula(birlestir(taban, JSON.parse(yerel), uzak.veri));
+        saveData(); ciz();
+        await gonder();
+        showToast('İki cihazın kayıtları birleştirildi.');
       }
       esitDurum = 'Son eşitleme: ' + new Date().toLocaleTimeString('tr-TR');
+    }
+    function tabanYaz(metin) {
+      ghYaz('ozet', ozet(metin));
+      try { localStorage.setItem('foto_takip_taban', metin); } catch (e) { try { localStorage.removeItem('foto_takip_taban'); } catch (x) {} }
     }
     function esitle(zorla) {
       esitSira = esitSira.then(() => esitleIs(zorla)).catch((e) => {
@@ -2780,6 +2823,7 @@ body{background:#eef0fb!important}
       const [yazi, renk] = !navigator.onLine ? ['İnternet yok, cihazda kayıtlı', '#b45309'] : bekliyor() ? ['GitHub’a gönderilmedi', '#be123c'] : ['GitHub’a yedeklendi', '#047857'];
       r.textContent = yazi; r.style.cssText = `position:fixed;right:12px;bottom:12px;z-index:35;padding:8px 14px;border-radius:99px;color:#fff;font-weight:700;font-size:13px;background:${renk}`;
     }
+    if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
     window.addEventListener('offline', rozet);
     window.addEventListener('beforeunload', (e) => { if (bekliyor()) { esitle(); e.preventDefault(); e.returnValue = ''; } });
     setInterval(() => { if (bekliyor() && navigator.onLine) esitle(); }, 15000);
@@ -2792,7 +2836,7 @@ body{background:#eef0fb!important}
       await esitle(); ghGonder(true); showToast(esitDurum);
     };
     function githubAl() {
-      openConfirmModal('GitHub’daki kayıtları al', 'Bu cihazdaki kayıtların yerine GitHub’dakiler gelecek. Önce bu cihazın yedeği indirilecek.', () => { downloadBackup(); ghYaz('zaman', ''); ghYaz('ozet', ozet(veriMetni())); ghYaz('zaman', 'al'); esitle().then(renderExtra); });
+      openConfirmModal('GitHub’daki kayıtları al', 'Bu cihazdaki kayıtların yerine GitHub’dakiler gelecek. Önce bu cihazın yedeği indirilecek.', () => { downloadBackup(); esitle('al').then(renderExtra); });
     }
     function githubGonder() {
       openConfirmModal('Bu cihazdakini gönder', 'GitHub’daki yedeğin yerine bu cihazdaki kayıtlar yazılacak. Emin misiniz?', () => esitle('gonder').then(renderExtra));
