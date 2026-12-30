@@ -2861,7 +2861,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     EK.ayar[1] = () => { let u = ''; try { u = localStorage.getItem('foto_takip_url') || ''; } catch (e) {} return '<h2 class="text-2xl font-black">Ayarlar ve yedek</h2>' + kart('Takvim adresi (URL)', form(inp('tkUrl', 'https://...', 'url', u) + btn('Kaydet', 'urlKaydet()'))) + kart('Çekimleri telefon takvimine aktar', btn('Takvim dosyası indir (.ics)', 'icsIndir()')); };
 
     // ===== TELEFON TAKVİMİ (GitHub gizli Gist) =====
-    const ghOku = (k) => { try { return localStorage.getItem('foto_takip_' + k) || ''; } catch (e) { return ''; } };
+    const ghOku = (k) => { if (k === 'gh') return location.protocol.startsWith('http') ? 'yerel' : ''; try { return localStorage.getItem('foto_takip_' + k) || ''; } catch (e) { return ''; } };
     const ghYaz = (k, v) => { try { localStorage.setItem('foto_takip_' + k, v); } catch (e) {} };
     function icsAlan(c) {
       const t = (x) => String(x || '').replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
@@ -2878,7 +2878,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       const a = ghOku('adres');
       return kart('📱 Telefon takvimi', a
         ? `<input id="tkAdres" readonly value="${escapeHtml(a)}" class="w-full px-3 py-3 border-2 border-slate-300 rounded-xl"><div class="flex flex-wrap gap-2">${btn('Adresi kopyala', 'adresKopyala()')}<a class="webcal" href="${escapeHtml(a.replace(/^https:/, 'webcal:'))}">iPhone’a ekle</a></div><p class="text-slate-500">Bu adreste müşteri adları ve telefonları var, kimseyle paylaşmayın.</p>`
-        : `<p class="text-slate-600">Kopyalanacak adres için Ayarlar’dan GitHub bağlantısını bir kez kurun.</p><div class="flex flex-wrap gap-2">${btn('Kurulumu aç', "git('ayar')")}${btn('Takvim dosyasını indir', 'icsIndir()', 'bg-emerald-600')}</div>`);
+        : `<p class="text-slate-600">Kopyalanacak adres sayfayı Tailscale adresinden açın.</p><div class="flex flex-wrap gap-2">${btn('Kurulumu aç', "git('ayar')")}${btn('Takvim dosyasını indir', 'icsIndir()', 'bg-emerald-600')}</div>`);
     }
     const icsZaman = (c) => new Date(c.guncel || Math.max(c.id, Date.UTC(2026, 11, 30))).toISOString().replace(/[-:]|\.\d+/g, '');
     function icsMetin() {
@@ -2894,13 +2894,13 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
         const token = ghOku('gh'), id = ghOku('gist'), ics = icsMetin();
         if (!token || (!elle && ics === ghOku('gonderilen'))) return;
         try {
-          const r = await fetch('https://api.github.com/gists' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
+          const r = await fetch('/api/gists' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', headers: { 'X-Lens': '1', Accept: 'application/vnd.github+json' },
             body: JSON.stringify({ description: 'Lens çekim takvimi', public: false, files: { 'lens-cekimler.ics': { content: ics } } }) });
           if (!r.ok) throw new Error(r.status);
           const g = await r.json();
-          ghYaz('gist', g.id); ghYaz('adres', `https://gist.githubusercontent.com/${g.owner.login}/${g.id}/raw/lens-cekimler.ics`); ghYaz('gonderilen', ics);
-          if (elle) { showToast('Takvim GitHub\'a gönderildi.'); renderExtra(); }
-        } catch (e) { showToast('Telefon takvimi güncellenemedi. İnterneti ve anahtarı kontrol edin.', 'error'); }
+          ghYaz('gist', g.id); ghYaz('adres', location.origin + '/lens-cekimler.ics'); ghYaz('gonderilen', ics);
+          if (elle) { showToast('Takvim sunucuya gönderildi.'); renderExtra(); }
+        } catch (e) { showToast('Telefon takvimi güncellenemedi. Tailscale bağlantısını kontrol edin.', 'error'); }
       });
       return ghSira;
     }
@@ -2914,8 +2914,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     saveData = function () { kaydetEski(); ghGonder(false); };
     window.addEventListener('online', () => ghGonder(false));
     const ayarEski = EK.ayar[1];
-    EK.ayar[1] = () => kart('Telefon takvimi (GitHub)', kutu('GitHub anahtarı (yalnız "gist" izni)', inp('ghAnahtar', ghOku('gh') ? 'Kayıtlı. Değiştirmek için yenisini yapıştırın' : 'ghp_...', 'password')) + btn('Bağla ve Gönder', 'ghBagla()') +
-      (ghOku('adres') ? `<p class="font-bold">Telefonda abone olacağınız adres:</p><input readonly value="${escapeHtml(ghOku('adres'))}" onclick="this.select()" class="w-full px-3 py-3 border-2 border-slate-300 rounded-xl">` : '')) + ayarEski();
+    EK.ayar[1] = () => kart('Telefon takvimi', ghOku('adres') ? `<p class="font-bold">Telefonda abone olacağınız adres:</p><input readonly value="${escapeHtml(ghOku('adres'))}" onclick="this.select()" class="w-full px-3 py-3 border-2 border-slate-300 rounded-xl">` : '<p class="text-slate-600">İlk eşitlemeden sonra adres burada görünür.</p>') + ayarEski();
 
     // ===== GITHUB YEDEK VE CİHAZLAR ARASI EŞİTLEME =====
     const veriMetni = () => JSON.stringify({ products, sales, categories, phones, extra });
@@ -2960,7 +2959,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     document.addEventListener('input', () => { sonYazma = Date.now(); });
     let esitSira = Promise.resolve(), esitZaman = 0, esitDurum = 'Henüz eşitlenmedi.';
     async function ghIstek(yol, secenek = {}) {
-      const r = await fetch('https://api.github.com/gists' + yol, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...secenek, headers: { Authorization: 'Bearer ' + ghOku('gh'), Accept: 'application/vnd.github+json' } });
+      const r = await fetch('/api/gists' + yol, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...secenek, headers: { 'X-Lens': '1', Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error(r.status);
       return r.json();
     }
@@ -2969,7 +2968,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       esitSorun = false;
       const liste = await ghIstek('?per_page=100');
       const tak = liste.find((g) => g.files['lens-cekimler.ics']);
-      if (tak && !ghOku('gist')) { ghYaz('gist', tak.id); ghYaz('adres', `https://gist.githubusercontent.com/${tak.owner.login}/${tak.id}/raw/lens-cekimler.ics`); }
+      if (tak && !ghOku('gist')) { ghYaz('gist', tak.id); ghYaz('adres', location.origin + '/lens-cekimler.ics'); }
       const yedek = liste.filter((g) => g.files['lens-yedek.json']).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
       let uzak = null;
       if (yedek) {
@@ -3015,7 +3014,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     function esitle(zorla) {
       esitSira = esitSira.then(() => esitleIs(zorla)).catch((e) => {
         esitSorun = true;
-        esitDurum = e.message === '401' ? 'GitHub anahtarı geçersiz. Ayarlar’dan yenisini girin.' : 'GitHub’a ulaşılamadı. Kayıtlar bu cihazda duruyor, internet gelince gönderilecek.';
+        esitDurum = e.message === '401' ? 'GitHub anahtarı geçersiz. Ayarlar’dan yenisini girin.' : 'Sunucuya ulaşılamadı. Tailscale açık mı? Kayıtlar bu cihazda duruyor.';
       }).then(rozet);
       return esitSira;
     }
@@ -3024,7 +3023,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       if (!ghOku('gh')) return;
       let r = document.getElementById('esitRozet');
       if (!r) { r = document.createElement('button'); r.id = 'esitRozet'; r.onclick = () => { showToast(esitDurum); esitle(); }; document.body.appendChild(r); }
-      const [yazi, renk] = !navigator.onLine ? ['İnternet yok, cihazda kayıtlı', '#b45309'] : bekliyor() ? ['GitHub’a gönderilmedi', '#be123c'] : esitSorun ? ['Eşitlenemedi, dokunun', '#b45309'] : ['GitHub’a yedeklendi', '#047857'];
+      const [yazi, renk] = !navigator.onLine ? ['İnternet yok, cihazda kayıtlı', '#b45309'] : bekliyor() ? ['Sunucuya gönderilmedi', '#be123c'] : esitSorun ? ['Eşitlenemedi, dokunun', '#b45309'] : ['Sunucuya yedeklendi', '#047857'];
       r.textContent = yazi; r.style.cssText = `position:fixed;right:12px;bottom:12px;z-index:35;padding:8px 14px;border-radius:99px;color:#fff;font-weight:700;font-size:13px;background:${renk}`;
     }
     if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -3040,13 +3039,13 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       await esitle(); ghGonder(true); showToast(esitDurum);
     };
     function githubAl() {
-      openConfirmModal('GitHub’daki kayıtları al', 'Bu cihazdaki kayıtların yerine GitHub’dakiler gelecek. Önce bu cihazın yedeği indirilecek.', () => { downloadBackup(); esitle('al').then(renderExtra); });
+      openConfirmModal('Sunucudaki kayıtları al', 'Bu cihazdaki kayıtların yerine Sunucudakiler gelecek. Önce bu cihazın yedeği indirilecek.', () => { downloadBackup(); esitle('al').then(renderExtra); });
     }
     function githubGonder() {
-      openConfirmModal('Bu cihazdakini gönder', 'GitHub’daki yedeğin yerine bu cihazdaki kayıtlar yazılacak. Emin misiniz?', () => esitle('gonder').then(renderExtra));
+      openConfirmModal('Bu cihazdakini gönder', 'Sunucudaki yedeğin yerine bu cihazdaki kayıtlar yazılacak. Emin misiniz?', () => esitle('gonder').then(renderExtra));
     }
     const ayarYedeksiz = EK.ayar[1];
-    EK.ayar[1] = () => kart('GitHub yedek ve eşitleme', `<p class="font-bold">${esitDurum}</p><div class="flex flex-wrap gap-2">${btn('Şimdi eşitle', 'esitle().then(renderExtra)')}${btn('GitHub’dakini al', 'githubAl()', 'bg-emerald-600')}${btn('Bu cihazdakini gönder', 'githubGonder()', 'bg-rose-600')}</div>`) + ayarYedeksiz();
+    EK.ayar[1] = () => kart('Sunucu yedeği ve eşitleme', `<p class="font-bold">${esitDurum}</p><div class="flex flex-wrap gap-2">${btn('Şimdi eşitle', 'esitle().then(renderExtra)')}${btn('Sunucudakini al', 'githubAl()', 'bg-emerald-600')}${btn('Bu cihazdakini gönder', 'githubGonder()', 'bg-rose-600')}</div>`) + ayarYedeksiz();
     window.addEventListener('DOMContentLoaded', () => setTimeout(esitle, 500));
     window.addEventListener('online', () => esitle());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) esitle(); });
