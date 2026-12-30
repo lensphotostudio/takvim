@@ -2722,7 +2722,7 @@ body{background:#eef0fb!important}
     const ozet = (m) => { let h = 5381; for (let i = 0; i < m.length; i++) h = (h * 33 ^ m.charCodeAt(i)) >>> 0; return h + ':' + m.length; };
     let esitSira = Promise.resolve(), esitZaman = 0, esitDurum = 'Henüz eşitlenmedi.';
     async function ghIstek(yol, secenek = {}) {
-      const r = await fetch('https://api.github.com/gists' + yol, { cache: 'no-store', ...secenek, headers: { Authorization: 'Bearer ' + ghOku('gh'), Accept: 'application/vnd.github+json' } });
+      const r = await fetch('https://api.github.com/gists' + yol, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...secenek, headers: { Authorization: 'Bearer ' + ghOku('gh'), Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error(r.status);
       return r.json();
     }
@@ -2735,11 +2735,11 @@ body{background:#eef0fb!important}
       let uzak = null;
       if (yedek) {
         const f = (await ghIstek('/' + yedek.id)).files['lens-yedek.json'];
-        uzak = JSON.parse(f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store' })).text() : f.content);
+        uzak = JSON.parse(f.truncated ? await (await fetch(f.raw_url, { cache: 'no-store', signal: AbortSignal.timeout(15000) })).text() : f.content);
       }
       const yerel = veriMetni(), sonZaman = ghOku('zaman') || '', degisti = ozet(yerel) !== ghOku('ozet');
       const gonder = async () => {
-        const zaman = new Date().toISOString(), metin = veriMetni();
+        const zaman = new Date().toISOString() + Math.random().toString(36).slice(2, 6), metin = veriMetni();
         await ghIstek(yedek ? '/' + yedek.id : '', { method: yedek ? 'PATCH' : 'POST', body: JSON.stringify({ description: 'Lens yedek', public: false, files: { 'lens-yedek.json': { content: JSON.stringify({ zaman, veri: JSON.parse(metin) }) } } }) });
         ghYaz('zaman', zaman); ghYaz('ozet', ozet(metin));
       };
@@ -2755,6 +2755,7 @@ body{background:#eef0fb!important}
       };
       const mesgul = () => document.querySelector('#gunpanel #k_kind') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
       if (zorla === 'gonder' || !uzak) await gonder();
+      else if (ozet(JSON.stringify(uzak.veri)) === ozet(yerel)) { ghYaz('zaman', uzak.zaman); ghYaz('ozet', ozet(yerel)); }
       else if (uzak.zaman === sonZaman) { if (degisti) await gonder(); }
       else if (mesgul()) return;
       else if ((sonZaman && !degisti) || (!sonZaman && !sales.length && !phones.length && !(extra.shoots || []).length)) al();
@@ -2766,11 +2767,24 @@ body{background:#eef0fb!important}
       esitDurum = 'Son eşitleme: ' + new Date().toLocaleTimeString('tr-TR');
     }
     function esitle(zorla) {
-      esitSira = esitSira.then(() => esitleIs(zorla)).catch(() => { esitDurum = 'GitHub’a ulaşılamadı. İnterneti ve anahtarı kontrol edin.'; });
+      esitSira = esitSira.then(() => esitleIs(zorla)).catch((e) => {
+        esitDurum = e.message === '401' ? 'GitHub anahtarı geçersiz. Ayarlar’dan yenisini girin.' : 'GitHub’a ulaşılamadı. Kayıtlar bu cihazda duruyor, internet gelince gönderilecek.';
+      }).then(rozet);
       return esitSira;
     }
+    const bekliyor = () => !!ghOku('gh') && !storageBroken && ozet(veriMetni()) !== ghOku('ozet');
+    function rozet() {
+      if (!ghOku('gh')) return;
+      let r = document.getElementById('esitRozet');
+      if (!r) { r = document.createElement('button'); r.id = 'esitRozet'; r.onclick = () => { showToast(esitDurum); esitle(); }; document.body.appendChild(r); }
+      const [yazi, renk] = !navigator.onLine ? ['İnternet yok, cihazda kayıtlı', '#b45309'] : bekliyor() ? ['GitHub’a gönderilmedi', '#be123c'] : ['GitHub’a yedeklendi', '#047857'];
+      r.textContent = yazi; r.style.cssText = `position:fixed;right:12px;bottom:12px;z-index:35;padding:8px 14px;border-radius:99px;color:#fff;font-weight:700;font-size:13px;background:${renk}`;
+    }
+    window.addEventListener('offline', rozet);
+    window.addEventListener('beforeunload', (e) => { if (bekliyor()) { esitle(); e.preventDefault(); e.returnValue = ''; } });
+    setInterval(() => { if (bekliyor() && navigator.onLine) esitle(); }, 15000);
     const esitsizKaydet = saveData;
-    saveData = function () { esitsizKaydet(); clearTimeout(esitZaman); esitZaman = setTimeout(esitle, 2000); };
+    saveData = function () { esitsizKaydet(); rozet(); clearTimeout(esitZaman); esitZaman = setTimeout(esitle, 800); };
     ghBagla = async function () {
       const token = val('ghAnahtar');
       if (token) ghYaz('gh', token);
