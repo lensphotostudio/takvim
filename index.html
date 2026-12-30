@@ -397,6 +397,26 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
 .tkorta .tg.dis[data-dolu="1"]{opacity:.85}
 @media(max-width:899px){#sayfaBas{padding:12px 14px;border-radius:18px}#sayfaBas b{font-size:19px}}
 </style>
+<style>
+#pen{background:rgba(17,20,50,.6);backdrop-filter:blur(4px)}
+#pen>div.sekmeli{max-width:600px;padding:0!important;overflow:hidden;display:flex;flex-direction:column;border:0!important}
+.sekmeli>div:first-child{background:linear-gradient(120deg,#1e1b4b,#4f46e5);color:#fff;padding:14px 18px;margin:0!important}
+.sekmeli>div:first-child h3{color:#fff;margin:0}
+.sekmeli .kapatX{border:0;background:rgba(255,255,255,.18);color:#fff}
+.sekmeler{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:14px 18px 0;padding:4px;background:#eef0f7;border-radius:14px}
+.sekmeler button{padding:10px 4px;border-radius:11px;font-weight:800;color:#64748b;cursor:pointer}
+.sekmeler button[aria-selected="true"]{background:#fff;color:#4f46e5;box-shadow:0 2px 8px rgba(30,27,75,.14)}
+.sayfalar{padding:14px 18px;min-height:340px}
+.syf{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-content:start}
+.syf[hidden]{display:none}
+.syf>*{grid-column:1/-1;min-width:0}
+.syf>.y2{grid-column:span 2}.syf>.y3{grid-column:span 3}
+.syf input:not([type=hidden]),.syf select,.syf textarea{width:100%;min-width:0;border:1px solid #d9dcea;border-radius:12px;background:#f8f9fd;padding:10px 12px}
+.syf #odemeBolum{margin:0;padding:10px 0 0}
+.sekmeli .altbar{margin:auto 0 0;padding:12px 18px;border-top:1px solid #eef0f7}
+@media(max-width:899px){#pen>div.sekmeli{padding:0 0 env(safe-area-inset-bottom)!important}.sekmeli>div:first-child{padding-top:calc(14px + env(safe-area-inset-top))}.syf{gap:10px}}
+@media(max-width:420px){.syf>.y2{grid-column:span 3}.syf>.tarih{grid-column:1/-1}}
+</style>
 </head>
 <body class="font-sans antialiased min-h-screen flex flex-col">
 
@@ -3228,6 +3248,37 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     if (!h) { h = document.createElement('div'); h.id = 'sayfaBas'; document.querySelector('main').prepend(h); }
     h.innerHTML = on.querySelector('svg').outerHTML + '<div><b>' + on.textContent + '</b><small>' + (ALT[k] || '') + '</small></div>';
   }).observe(document.getElementById('menu'), { childList: true });
+</script>
+<script>
+  // Kayıt penceresi: sekmeli görünüm
+  let sekme = 0, sekmeKayit = null;
+  const formEski = kayitForm;
+  kayitForm = function (d, id) {
+    if ((id || 0) !== sekmeKayit) sekme = 0;
+    sekmeKayit = id || 0;
+    formEski(d, id);
+    const kutu = document.querySelector('#pen > div'), izgara = document.getElementById('k_kind').closest('.grid');
+    const alt = kutu.querySelector('.altbar'), odeme = document.getElementById('odemeBolum');
+    const sayfalar = document.createElement('div'); sayfalar.className = 'sayfalar';
+    const bolum = [['Çekim', ['kind', 'title', 'date:y2 tarih', 'time:y2', 'end:y2', 'type:y3', 'status:y3']],
+      ['Müşteri', ['name:y3', 'tel:y3', 'place:y3', 'sorumlu:y3', 'note']], ['Ödeme', ['price']]];
+    const cubuk = document.createElement('div'); cubuk.className = 'sekmeler'; cubuk.setAttribute('role', 'tablist');
+    const sec = (n) => { sekme = n; [...sayfalar.children].forEach((x, i) => x.hidden = i !== n); [...cubuk.children].forEach((x, i) => x.setAttribute('aria-selected', i === n)); };
+    bolum.forEach(([ad, alanlar], i) => {
+      const s = document.createElement('div'); s.className = 'syf';
+      alanlar.forEach((a) => {
+        const [ne, sinif] = a.split(':'), el = [...izgara.children].find((x) => x.querySelector('#k_' + ne));
+        el.className = sinif || ''; s.appendChild(el);
+      });
+      sayfalar.appendChild(s);
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = ad; b.setAttribute('role', 'tab'); b.onclick = () => sec(i); cubuk.appendChild(b);
+    });
+    if (odeme) sayfalar.lastChild.appendChild(odeme);
+    izgara.remove();
+    kutu.classList.add('sekmeli');
+    kutu.insertBefore(cubuk, alt); kutu.insertBefore(sayfalar, alt);
+    sec(sekme);
+  };
 </script>
 </body>
 </html>
