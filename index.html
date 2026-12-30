@@ -2860,9 +2860,10 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
         ? `<input id="tkAdres" readonly value="${escapeHtml(a)}" class="w-full px-3 py-3 border-2 border-slate-300 rounded-xl"><div class="flex flex-wrap gap-2">${btn('Adresi kopyala', 'adresKopyala()')}<a class="webcal" href="${escapeHtml(a.replace(/^https:/, 'webcal:'))}">iPhone’a ekle</a></div><p class="text-slate-500">Bu adreste müşteri adları ve telefonları var, kimseyle paylaşmayın.</p>`
         : `<p class="text-slate-600">Kopyalanacak adres için Ayarlar’dan GitHub bağlantısını bir kez kurun.</p><div class="flex flex-wrap gap-2">${btn('Kurulumu aç', "git('ayar')")}${btn('Takvim dosyasını indir', 'icsIndir()', 'bg-emerald-600')}</div>`);
     }
+    const icsZaman = (c) => new Date(c.guncel || Math.max(c.id, Date.UTC(2026, 11, 30))).toISOString().replace(/[-:]|\.\d+/g, '');
     function icsMetin() {
       const t = (x) => String(x || '').replace(/[\\;,]/g, '\\$&').replace(/\n/g, ' ');
-      const olay = cekimler().map((c) => ['BEGIN:VEVENT', `UID:${c.id}@lenstakip`, `DTSTAMP:${new Date(c.id).toISOString().replace(/[-:]|\.\d+/g, '')}`,
+      const olay = cekimler().map((c) => ['BEGIN:VEVENT', `UID:${c.id}@lenstakip`, `DTSTAMP:${icsZaman(c)}`, `LAST-MODIFIED:${icsZaman(c)}`, `SEQUENCE:${c.seq || 1}`,
         ...(c.time ? [`DTSTART:${c.date.replace(/-/g, '')}T${c.time.replace(':', '')}00`, c.end > c.time ? `DTEND:${c.date.replace(/-/g, '')}T${c.end.replace(':', '')}00` : 'DURATION:PT2H'] : [`DTSTART;VALUE=DATE:${c.date.replace(/-/g, '')}`]),
         ...icsAlan(c), 'END:VEVENT'].join('\r\n'));
       return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lens//Takip//TR', 'X-WR-CALNAME:Lens Çekimler', ...olay, 'END:VCALENDAR', ''].join('\r\n');
@@ -3093,7 +3094,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       const yaz = () => {
         const once = cekimler().find((x) => x.id === id);
         if (once && (once.date !== v.date || once.time !== v.time)) { delete once.yapildi; delete once.hatirlatildi; }
-        const eski = cekimler().find((x) => x.id === id), yeni = eski ? Object.assign(eski, v) : { id: Date.now(), done: false, ...v };
+        const eski = cekimler().find((x) => x.id === id), yeni = eski ? Object.assign(eski, v, { guncel: Date.now(), seq: (eski.seq || 1) + 1 }) : { id: Date.now(), done: false, ...v };
         if (!eski) cekimler().push(yeni);
         tkAy = v.date.slice(0, 7); secili = v.date; kapat();
         kaydetCiz('Kaydedildi.');
