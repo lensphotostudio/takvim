@@ -417,6 +417,26 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
 @media(max-width:899px){#pen>div.sekmeli{padding:0 0 env(safe-area-inset-bottom)!important}.sekmeli>div:first-child{padding-top:calc(14px + env(safe-area-inset-top))}.syf{gap:10px}}
 @media(max-width:420px){.syf>.y2{grid-column:span 3}.syf>.tarih{grid-column:1/-1}}
 </style>
+<style>
+/* Gün penceresi */
+#pen>div.gunluk{max-width:480px;padding:0!important;overflow:hidden;border:0!important;border-radius:24px!important}
+.gunluk>div:first-child{background:linear-gradient(120deg,#1e1b4b,#4f46e5);padding:16px 18px;margin:0!important}
+.gunluk>div:first-child h3{color:#fff;margin:0;font-size:19px}
+.gunluk>div:first-child small{display:block;font-size:13px;font-weight:600;opacity:.8}
+.gunluk .kapatX{border:0;background:rgba(255,255,255,.18);color:#fff}
+.gliste{padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;max-height:65vh;overflow-y:auto}
+.gsira{display:flex;gap:8px;align-items:stretch}
+.gsira .kayit{flex:1;min-width:0;flex-direction:row;gap:12px;align-items:center;margin:0;padding:12px;border:0;border-radius:16px;background:color-mix(in srgb,var(--c) 10%,#fff)}
+.gsaat{font-size:16px;font-weight:800;color:var(--c);min-width:48px}
+.gbilgi{display:flex;flex-direction:column;min-width:0;gap:2px;overflow-wrap:anywhere}
+.gbilgi b{font-size:16px;color:#1e1b4b}
+.gbilgi em{font-style:normal;align-self:flex-start;font-size:11px;font-weight:800;background:#fff;color:var(--c);border-radius:99px;padding:1px 9px}
+.gara{display:flex;align-items:center;justify-content:center;width:52px;border-radius:16px;background:#059669;color:#fff;font-size:20px;flex:none}
+@media(max-width:899px){
+#pen:has(>.gunluk){align-items:flex-end}
+#pen>div.tkkart.gunluk{min-height:0!important;margin:auto 0 0!important;padding:0!important;border-radius:26px 26px 0 0!important}
+}
+</style>
 </head>
 <body class="font-sans antialiased min-h-screen flex flex-col">
 
@@ -2936,6 +2956,8 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       if ((ad === 'stock' || ad === 'total') && [b, l, r].every((x) => typeof x === 'number')) return l + r - b;
       return l;
     }
+    let esitSorun = false, sonYazma = 0;
+    document.addEventListener('input', () => { sonYazma = Date.now(); });
     let esitSira = Promise.resolve(), esitZaman = 0, esitDurum = 'Henüz eşitlenmedi.';
     async function ghIstek(yol, secenek = {}) {
       const r = await fetch('https://api.github.com/gists' + yol, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...secenek, headers: { Authorization: 'Bearer ' + ghOku('gh'), Accept: 'application/vnd.github+json' } });
@@ -2944,10 +2966,11 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     }
     async function esitleIs(zorla) {
       if (!ghOku('gh') || storageBroken) return;
+      esitSorun = false;
       const liste = await ghIstek('?per_page=100');
       const tak = liste.find((g) => g.files['lens-cekimler.ics']);
       if (tak && !ghOku('gist')) { ghYaz('gist', tak.id); ghYaz('adres', `https://gist.githubusercontent.com/${tak.owner.login}/${tak.id}/raw/lens-cekimler.ics`); }
-      const yedek = liste.find((g) => g.files['lens-yedek.json']);
+      const yedek = liste.filter((g) => g.files['lens-yedek.json']).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
       let uzak = null;
       if (yedek) {
         const f = (await ghIstek('/' + yedek.id)).files['lens-yedek.json'];
@@ -2962,17 +2985,17 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       const uygula = (v) => {
         ghYaz('onceki', veriMetni());
         products = v.products; sales = [...v.sales].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))); categories = v.categories || categories; phones = v.phones || []; extra = { ...bosEk(), ...v.extra };
-        cart = [];
+        cart = cart.filter((c) => products.some((x) => x.id === c.productId));
       };
       const gecerli = () => { if (!uzak.veri || !Array.isArray(uzak.veri.products) || !Array.isArray(uzak.veri.sales)) throw new Error('bozuk yedek'); };
-      const ciz = () => { if (ekSekme === 'ana') renderExtra(); };
+      const ciz = () => { if (EK[sayfa]) renderExtra(); else switchTab(sayfa); };
       const al = () => { gecerli(); uygula(uzak.veri); ghYaz('zaman', uzak.zaman); tabanYaz(veriMetni()); saveData(); ciz(); };
-      const mesgul = () => document.querySelector('#pen #k_kind') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+      const mesgul = () => document.querySelector('#pen #k_kind, #kartPen, #productModal:not(.hidden), #quickSaleModal:not(.hidden), #categoryModal:not(.hidden), #confirmModal:not(.hidden)') || (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && Date.now() - sonYazma < 30000);
       if (zorla === 'gonder' || !uzak) await gonder();
       else if (zorla === 'al') al();
       else if (ozet(JSON.stringify(uzak.veri)) === ozet(yerel)) { ghYaz('zaman', uzak.zaman); tabanYaz(yerel); }
       else if (uzak.zaman === sonZaman) { if (degisti) await gonder(); }
-      else if (mesgul()) return;
+      else if (mesgul()) { esitDurum = 'Yeni kayıt var, yazma bitince alınacak.'; esitSorun = true; return; }
       else if ((sonZaman && !degisti) || (!sonZaman && !sales.length && !phones.length && !(extra.shoots || []).length)) al();
       else {
         gecerli();
@@ -2991,6 +3014,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     }
     function esitle(zorla) {
       esitSira = esitSira.then(() => esitleIs(zorla)).catch((e) => {
+        esitSorun = true;
         esitDurum = e.message === '401' ? 'GitHub anahtarı geçersiz. Ayarlar’dan yenisini girin.' : 'GitHub’a ulaşılamadı. Kayıtlar bu cihazda duruyor, internet gelince gönderilecek.';
       }).then(rozet);
       return esitSira;
@@ -3000,7 +3024,7 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
       if (!ghOku('gh')) return;
       let r = document.getElementById('esitRozet');
       if (!r) { r = document.createElement('button'); r.id = 'esitRozet'; r.onclick = () => { showToast(esitDurum); esitle(); }; document.body.appendChild(r); }
-      const [yazi, renk] = !navigator.onLine ? ['İnternet yok, cihazda kayıtlı', '#b45309'] : bekliyor() ? ['GitHub’a gönderilmedi', '#be123c'] : ['GitHub’a yedeklendi', '#047857'];
+      const [yazi, renk] = !navigator.onLine ? ['İnternet yok, cihazda kayıtlı', '#b45309'] : bekliyor() ? ['GitHub’a gönderilmedi', '#be123c'] : esitSorun ? ['Eşitlenemedi, dokunun', '#b45309'] : ['GitHub’a yedeklendi', '#047857'];
       r.textContent = yazi; r.style.cssText = `position:fixed;right:12px;bottom:12px;z-index:35;padding:8px 14px;border-radius:99px;color:#fff;font-weight:700;font-size:13px;background:${renk}`;
     }
     if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -3026,7 +3050,9 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     window.addEventListener('DOMContentLoaded', () => setTimeout(esitle, 500));
     window.addEventListener('online', () => esitle());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) esitle(); });
-    setInterval(() => { if (!document.hidden) esitle(); }, 60000);
+    setInterval(() => { if (!document.hidden) esitle(); }, 20000);
+    window.addEventListener('focus', () => esitle());
+    window.addEventListener('pageshow', () => esitle());
 
     // ===== HER ŞEY ANASAYFADAN =====
     const KIND = { Randevu: '#0d9488', Proje: '#ea7a0c', Etkinlik: '#db2777' };
@@ -3378,14 +3404,46 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     return `<div class="space-y-4">${kdvKutu(bu)}${kart('KDV ödeme günü', `<label class="font-bold">Her ayın kaçında? <input type="number" min="1" max="31" value="${kdvVeri().gun}" onchange="kdvGunKaydet(this.value)" style="width:6rem" class="px-3 py-2 border-2 border-slate-300 rounded-xl"></label>`)}</div>`;
   };
   const gelirKdvsiz = EK.gelir[1];
-  let gelirSekme = 'gelir';
+  // Gelir - Gider: her iş kendi sekmesinde
+  let gelirSekme = 'ekle';
   function gelirSec(k) { gelirSekme = k; renderExtra(); }
-  EK.gelir[1] = () => `<div role="tablist" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#e4e6f2;border-radius:14px">${[['gelir', 'Gelir - Gider'], ['kdv', 'KDV']].map(([k, ad]) => `<button role="tab" aria-selected="${k === gelirSekme}" onclick="gelirSec('${k}')" style="padding:11px;border-radius:11px;font-weight:800;${k === gelirSekme ? 'background:#fff;color:#4f46e5' : 'color:#64748b'}">${ad}</button>`).join('')}</div>` + (gelirSekme === 'kdv' ? kdvKart() : gelirKdvsiz());
+  EK.gelir[1] = () => {
+    const sekmeler = [['ekle', 'Gider ekle'], ['ozet', 'Özet'], ['odeme', 'Ödemeler'], ['kdv', 'KDV']], n = bekleyenler().length;
+    const bar = `<div role="tablist" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;background:#e4e6f2;border-radius:14px">${sekmeler.map(([k, ad]) => `<button role="tab" aria-selected="${k === gelirSekme}" onclick="gelirSec('${k}')" style="padding:11px 2px;border-radius:11px;font-weight:800;font-size:13px;${k === gelirSekme ? 'background:#fff;color:#4f46e5' : 'color:#64748b'}">${ad}${k === 'odeme' && n ? ` <span class="rozet">${n}</span>` : ''}</button>`).join('')}</div>`;
+    if (gelirSekme === 'kdv') return bar + kdvKart();
+    const tum = document.createElement('div');
+    tum.innerHTML = gelirKdvsiz();
+    const govde = [...tum.children].filter((el) => {
+      if (el.tagName === 'H2') return false;
+      const baslikYazi = el.querySelector('h3')?.textContent;
+      const yer = el.classList.contains('gdr') ? 'ekle' : el.classList.contains('space-y-4') || baslikYazi === 'Bekleyen faturalar' ? 'odeme' : 'ozet';
+      return yer === gelirSekme;
+    });
+    return bar + govde.map((el) => el.outerHTML).join('');
+  };
   const anaKdvsiz = EK.ana[1];
   EK.ana[1] = () => {
     const a = ayKay(gun().slice(0, 7), -1), k = kdvAy(a), son = kdvSonGun(a);
     const yakin = k.odendi === undefined && k.odenecek > 0 && (new Date(son) - new Date(gun())) / 864e5 <= 3;
     return anaKdvsiz() + (yakin ? kart('KDV ödemesi', satir(`${ayAdi(a)}, son gün ${trh(son)}`, `${formatTL(k.odenecek)} ${btn('Ödendi', `kdvOde('${a}')`, 'bg-emerald-600')}`)) : '');
+  };
+</script>
+<script>
+  // Takvimde güne basınca: telefonda alttan açılan liste
+  const gunEski = tkGunAc;
+  tkGunAc = function (d) {
+    gunEski(d);
+    const pen = document.getElementById('pen'), kutu = pen.firstElementChild;
+    const l = cekimler().filter((c) => c.date === d).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    kutu.classList.add('gunluk');
+    kutu.querySelector('h3').insertAdjacentHTML('beforeend', `<small>${l.length ? l.length + ' kayıt' : 'Boş gün'}</small>`);
+    const govde = document.createElement('div');
+    govde.className = 'gliste';
+    govde.innerHTML = l.map((c) => `<div class="gsira" style="--c:${KIND[c.kind] || KIND.Randevu}"><button class="kayit" onclick="kayitAc(${c.id})"><span class="gsaat">${escapeHtml(c.time || '--:--')}</span><span class="gbilgi"><b>${escapeHtml(baslik(c))}</b><small>${escapeHtml([c.name, c.place, c.sorumlu && 'Sorumlu: ' + c.sorumlu].filter(Boolean).join(' · '))}</small><em>${escapeHtml(c.status || 'Bekliyor')}</em></span></button>${c.tel ? `<a class="gara" href="tel:${escapeHtml(String(c.tel).replace(/[^0-9+]/g, ''))}" aria-label="Müşteriyi ara">📞</a>` : ''}</div>`).join('') +
+      `<button class="ekle" onclick="kayitForm('${d}')">+ Bu güne kayıt ekle</button>`;
+    while (kutu.children.length > 1) kutu.lastChild.remove();
+    kutu.appendChild(govde);
+    pen.onclick = (e) => { if (e.target === pen && pen.querySelector('.gunluk')) kapat(); };
   };
 </script>
 </body>
