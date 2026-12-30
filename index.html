@@ -3281,5 +3281,112 @@ main button{transition:filter .15s,transform .1s}main button:hover{filter:bright
     sec(sekme);
   };
 </script>
+<script>
+  // Kart satışında onay ekranı ve KDV (fiyatlar KDV dahil)
+  function kartOnay(toplam, tamam) {
+    document.getElementById('kartPen')?.remove();
+    let oran = 20;
+    try { const k = localStorage.getItem('foto_takip_kdv'); if (k !== null) oran = Number(k); } catch (e) {}
+    const m = document.createElement('div');
+    m.id = 'kartPen';
+    m.style.cssText = 'position:fixed;inset:0;z-index:55;background:rgba(17,20,50,.65);display:flex;padding:14px;overflow-y:auto';
+    m.innerHTML = `<div role="dialog" aria-modal="true" style="background:#fff;border-radius:22px;padding:22px;width:100%;max-width:400px;margin:auto;text-align:center">
+      <p style="font-weight:700;color:#64748b">Cihaza bu tutarı girin</p>
+      <p style="font-size:46px;font-weight:800;color:#1e1b4b;line-height:1.3">${formatTL(toplam)}</p>
+      <label style="display:flex;justify-content:center;align-items:center;gap:8px;font-weight:700;margin:8px 0">KDV %<input id="kdvOran" type="number" min="0" max="100" inputmode="decimal" value="${oran}" style="width:90px;font-size:18px;padding:8px;border:2px solid #d9dcea;border-radius:12px;text-align:center"></label>
+      <p id="kdvYazi" style="margin-bottom:16px;color:#334155"></p>
+      <button id="kartTamam" class="w-full py-4 rounded-2xl bg-emerald-600 text-white font-black text-lg">Kart geçti</button>
+      <button id="kartIptal" class="w-full py-3 mt-2 rounded-2xl bg-slate-200 font-bold">İptal</button></div>`;
+    document.body.appendChild(m);
+    const kutu = m.querySelector('#kdvOran');
+    const hesap = () => {
+      const o = Number(kutu.value), gecerli = kutu.value !== '' && o >= 0 && o <= 100;
+      const kdv = gecerli ? Math.round(toplam * o / (100 + o) * 100) / 100 : 0;
+      m.querySelector('#kdvYazi').textContent = gecerli ? `Matrah ${formatTL(Math.round((toplam - kdv) * 100) / 100)} + KDV ${formatTL(kdv)}` : 'KDV oranı 0 ile 100 arasında olmalı.';
+      m.querySelector('#kartTamam').disabled = !gecerli;
+      return { kdvOran: o, kdv };
+    };
+    kutu.oninput = hesap; hesap();
+    m.querySelector('#kartIptal').onclick = () => m.remove();
+    m.querySelector('#kartTamam').onclick = () => {
+      const bilgi = hesap(), once = sales.length;
+      try { localStorage.setItem('foto_takip_kdv', bilgi.kdvOran); } catch (e) {}
+      m.remove(); tamam();
+      if (sales.length > once) { Object.assign(sales[0], bilgi); saveData(); }
+    };
+  }
+  const sepetSat = completeSale;
+  completeSale = (tur) => (tur === 'Kart' && cart.length ? kartOnay(cart.reduce((t, i) => t + i.salePrice * i.qty, 0), () => sepetSat(tur)) : sepetSat(tur));
+  const hizliSat = submitQuickSale;
+  submitQuickSale = (tur) => {
+    const tutar = Number(document.getElementById('quickSaleAmount').value);
+    return tur === 'Kart' && tutar > 0 ? kartOnay(tutar, () => hizliSat(tur)) : hizliSat(tur);
+  };
+</script>
+<script>
+  // KDV takibi: satış KDV'si - alış faturası KDV'si - devreden = ödenecek
+  const yuvarla = (n) => Math.round(n * 100) / 100;
+  const satisKdv = (x) => x.paymentMethod === 'Kart' ? x.kdv ?? yuvarla(x.totalAmount * 20 / 120) : 0;
+  const kdvVeri = () => extra.kdv || (extra.kdv = { gun: 28, aylar: {} });
+  const ayKay = (a, n) => ayEkle(a + '-01', n).slice(0, 7);
+  function kdvAy(hedef) {
+    const v = kdvVeri(), ilk = [...sales.map((x) => gun(x.timestamp).slice(0, 7)), ...Object.keys(v.aylar), hedef].sort()[0];
+    let devir = 0;
+    for (let a = ilk; ; a = ayKay(a, 1)) {
+      const satis = yuvarla(topla(sales.filter((x) => gun(x.timestamp).startsWith(a)), satisKdv));
+      const k = v.aylar[a] || {}, alis = k.alis || 0, net = yuvarla(satis - alis - devir);
+      if (a === hedef) return { satis, alis, devir, odenecek: Math.max(0, net), odendi: k.odendi };
+      devir = Math.max(0, -net);
+    }
+  }
+  // Ödeme günü sonraki aydadır; hafta sonuna gelirse pazartesiye kayar
+  function kdvSonGun(a) {
+    const b = ayKay(a, 1), [y, m] = b.split('-').map(Number);
+    const d = new Date(y, m - 1, Math.min(kdvVeri().gun, new Date(y, m, 0).getDate()), 12);
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+    return gun(d);
+  }
+  function kdvAlis(a, deger) {
+    const v = kdvVeri(); v.aylar[a] = { ...v.aylar[a], alis: Math.max(0, Number(deger) || 0) };
+    kaydetCiz('KDV güncellendi.');
+  }
+  function kdvGunKaydet(deger) {
+    const n = Number(deger);
+    if (!Number.isInteger(n) || n < 1 || n > 31) return showToast('Gün 1 ile 31 arasında olmalı.', 'error');
+    kdvVeri().gun = n; kaydetCiz('KDV ödeme günü kaydedildi.');
+  }
+  function kdvOde(a) {
+    const t = kdvAy(a).odenecek;
+    openConfirmModal('KDV Ödendi', `${ayAdi(a)} KDV'si ${formatTL(t)} bankadan ödendi mi?`, () => {
+      const v = kdvVeri(); v.aylar[a] = { ...v.aylar[a], odendi: t };
+      extra.exp.unshift({ id: Date.now(), date: gun(), type: 'KDV', note: ayAdi(a), amount: t, cash: false });
+      kaydetCiz('Gidere yazıldı.');
+    });
+  }
+  function kdvKutu(a) {
+    const k = kdvAy(a), son = kdvSonGun(a), bitti = a < gun().slice(0, 7);
+    const durum = k.odendi !== undefined ? `<span class="text-emerald-700">Ödendi: ${formatTL(k.odendi)}</span>`
+      : bitti && k.odenecek > 0 ? btn('Ödendi', `kdvOde('${a}')`, 'bg-emerald-600') : '';
+    return kart("Bu ayın KDV'si", satir('Kart satışlarından KDV', formatTL(k.satis)) +
+      satir('Alış faturalarındaki KDV', `<input type="number" min="0" step="any" value="${k.alis || ''}" placeholder="0" aria-label="Alış KDV'si" onchange="kdvAlis('${a}', this.value)" style="width:9rem" class="px-3 py-2 border-2 border-slate-300 rounded-xl">`) +
+      (k.devir ? satir('Geçen aydan devreden', formatTL(k.devir)) : '') +
+      satir(bitti ? 'Ödenecek KDV' : 'Şu ana kadar ödenecek', `<b class="text-2xl text-rose-700">${formatTL(k.odenecek)}</b>`) +
+      satir(`Son ödeme: ${trh(son)}`, durum));
+  }
+  const kdvKart = () => {
+    const bu = gun().slice(0, 7);
+    return `<div class="space-y-4">${kdvKutu(bu)}${kart('KDV ödeme günü', `<label class="font-bold">Her ayın kaçında? <input type="number" min="1" max="31" value="${kdvVeri().gun}" onchange="kdvGunKaydet(this.value)" style="width:6rem" class="px-3 py-2 border-2 border-slate-300 rounded-xl"></label>`)}</div>`;
+  };
+  const gelirKdvsiz = EK.gelir[1];
+  let gelirSekme = 'gelir';
+  function gelirSec(k) { gelirSekme = k; renderExtra(); }
+  EK.gelir[1] = () => `<div role="tablist" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#e4e6f2;border-radius:14px">${[['gelir', 'Gelir - Gider'], ['kdv', 'KDV']].map(([k, ad]) => `<button role="tab" aria-selected="${k === gelirSekme}" onclick="gelirSec('${k}')" style="padding:11px;border-radius:11px;font-weight:800;${k === gelirSekme ? 'background:#fff;color:#4f46e5' : 'color:#64748b'}">${ad}</button>`).join('')}</div>` + (gelirSekme === 'kdv' ? kdvKart() : gelirKdvsiz());
+  const anaKdvsiz = EK.ana[1];
+  EK.ana[1] = () => {
+    const a = ayKay(gun().slice(0, 7), -1), k = kdvAy(a), son = kdvSonGun(a);
+    const yakin = k.odendi === undefined && k.odenecek > 0 && (new Date(son) - new Date(gun())) / 864e5 <= 3;
+    return anaKdvsiz() + (yakin ? kart('KDV ödemesi', satir(`${ayAdi(a)}, son gün ${trh(son)}`, `${formatTL(k.odenecek)} ${btn('Ödendi', `kdvOde('${a}')`, 'bg-emerald-600')}`)) : '');
+  };
+</script>
 </body>
 </html>
